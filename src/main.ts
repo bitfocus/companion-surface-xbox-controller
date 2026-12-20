@@ -107,7 +107,7 @@ const XboxControllerPlugin: SurfacePlugin<HIDDevice> = {
 		const device = await openDevice(pluginInfo.path)
 		try {
 			return {
-				surface: new XboxControllerWrapper(surfaceId, device, xboxControllerInfo, productName, context),
+				surface: new XboxControllerWrapper(surfaceId, device, xboxControllerInfo, product, productName, context),
 				registerProps: {
 					brightness: false,
 					surfaceLayout: createSurfaceSchema(xboxControllerInfo),

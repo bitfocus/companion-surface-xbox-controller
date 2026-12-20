@@ -28,6 +28,7 @@ if (!candidate?.path) {
 console.log(`Opening ${candidate.manufacturer ?? ''} ${candidate.product ?? ''} — press things (ctrl-c to stop)\n`)
 
 const device = new HID.HID(candidate.path)
+const product = findProduct(candidate.vendorId, candidate.productId)
 const state = createEmptyState()
 
 /** @type {string} */
@@ -35,7 +36,7 @@ let lastLine = ''
 let unrecognised = 0
 
 device.on('data', (data) => {
-	if (!parseInputReport(data, state)) {
+	if (!parseInputReport(data, state, product)) {
 		unrecognised++
 		console.log(`unrecognised frame (${data.length} bytes, cmd 0x${data[0]?.toString(16)}): ${data.toString('hex')}`)
 		return

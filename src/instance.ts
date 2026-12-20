@@ -23,6 +23,7 @@ import {
 import { createEmptyState, parseInputReport, type GamepadState } from './report.js'
 import { DEFAULT_CONFIG, parseConfig, type XboxControllerConfig } from './config.js'
 import { AXIS_VARIABLES } from './variables.js'
+import type { ControllerProduct } from './products.js'
 
 const TRIGGERS: TriggerControl[] = ['leftTrigger', 'rightTrigger']
 
@@ -49,6 +50,8 @@ export class XboxControllerWrapper implements SurfaceInstance {
 
 	readonly #device: HIDAsync
 	readonly #modelInfo: ControllerModelInfo
+	/** The entry from our product table, when the pid matched one */
+	readonly #product: ControllerProduct | undefined
 	readonly #productName: string
 
 	readonly #surfaceId: string
@@ -78,12 +81,14 @@ export class XboxControllerWrapper implements SurfaceInstance {
 		surfaceId: string,
 		device: HIDAsync,
 		info: ControllerModelInfo,
+		product: ControllerProduct | undefined,
 		productName: string,
 		context: SurfaceContext,
 	) {
 		this.#logger = createModuleLogger(`Instance/${surfaceId}`)
 		this.#device = device
 		this.#modelInfo = info
+		this.#product = product
 		this.#productName = productName
 		this.#surfaceId = surfaceId
 		this.#context = context
@@ -91,7 +96,7 @@ export class XboxControllerWrapper implements SurfaceInstance {
 		this.#device.on('data', (data: Buffer) => {
 			if (this.#closed) return
 
-			if (!parseInputReport(data, this.#state)) {
+			if (!parseInputReport(data, this.#state, this.#product)) {
 				this.#logger.debug(`Ignoring unrecognised report of ${data.length} bytes`)
 				return
 			}

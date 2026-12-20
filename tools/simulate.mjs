@@ -19,6 +19,7 @@ const importDist = (file) => import(pathToFileURL(path.join(distDir, file)).href
 
 const { XboxControllerWrapper } = await importDist('instance.js')
 const { xboxControllerInfo } = await importDist('models.js')
+const { findProduct } = await importDist('products.js')
 
 const STICK_MAX = 32767
 const TRIGGER_MAX = 1023
@@ -110,11 +111,17 @@ const context = {
 }
 
 class FakeDevice extends EventEmitter {
+	/** Output reports the surface has sent, oldest first */
+	writes = []
+	async write(data) {
+		this.writes.push(Buffer.from(data))
+		return data.length
+	}
 	async close() {}
 }
 
 const device = new FakeDevice()
-const surface = new XboxControllerWrapper('test', device, xboxControllerInfo, 'Test Pad', context)
+const surface = new XboxControllerWrapper('test', device, xboxControllerInfo, undefined, 'Test Pad', context)
 await surface.updateConfig({ stickDeadzone: 15, pressThreshold: 50, rotaryMaxRate: 15 })
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -124,9 +131,9 @@ device.emit('data', frame())
 await sleep(80)
 
 let failures = 0
-async function check(label, report, expected, { settle = 0 } = {}) {
+async function check(label, report, expected, { settle = 0, target = device } = {}) {
 	events = []
-	device.emit('data', report)
+	target.emit('data', report)
 	if (settle) await sleep(settle)
 
 	const actual = [...new Set(events)].sort()
@@ -273,6 +280,36 @@ await check('BT stick up is positive', btFrame({ ly: -1 }), ['down 2/0', 'rotR 2
 	settle: 80,
 })
 await check('BT stick centred', btFrame(), ['up 2/0', 'var leftStickYVariable=0'], { settle: 80 })
+
+console.log('\n--- bluetooth reports without a report id ---')
+const btDevice = new FakeDevice()
+const btSurface = new XboxControllerWrapper(
+	'test-bt',
+	btDevice,
+	xboxControllerInfo,
+	findProduct(0x045e, 0x0b13),
+	'Test Pad (Bluetooth)',
+	context,
+)
+await btSurface.updateConfig({ stickDeadzone: 15, pressThreshold: 50, rotaryMaxRate: 15 })
+btDevice.emit('data', btFrame().subarray(1))
+await sleep(80)
+
+const btBody = (fields) => btFrame(fields).subarray(1)
+await check('bare body: A button', btBody({ buttons1: 0x01 }), ['down 0/0'], { target: btDevice })
+await check('bare body: A released', btBody(), ['up 0/0'], { target: btDevice })
+await check('bare body: hat up', btBody({ dpad: 1 }), ['down 1/0'], { target: btDevice })
+await check('bare body: hat centred', btBody(), ['up 1/0'], { target: btDevice })
+// A body starts with the low byte of the left stick, which can be 0x07, the GIP guide command
+const strayGuide = btBody()
+strayGuide[0] = 0x07
+strayGuide[4] = 0x01
+await check('bare body starting 0x07 is not read as the Xbox button', strayGuide, [], { target: btDevice })
+await check('report id is still accepted', btFrame({ buttons1: 0x01 }), ['down 0/0'], { target: btDevice })
+await check('report id released', btFrame(), ['up 0/0'], { target: btDevice })
+await btSurface.close()
+
+await check('bare body ignored when the transport is unknown', btBody({ buttons1: 0x01 }), [])
 
 console.log('\n--- frames we should ignore ---')
 await check('short frame ignored', Buffer.alloc(4), [])
