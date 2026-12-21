@@ -92,9 +92,10 @@ function btFrame({
 }
 
 let events = []
+let locked = false
 const context = {
 	get isLocked() {
-		return false
+		return locked
 	},
 	get capabilities() {
 		return {}
@@ -257,6 +258,48 @@ if (!stayedDown) failures++
 console.log(`${stayedDown ? 'PASS' : 'FAIL'}  backing off slightly keeps it pressed`)
 device.emit('data', frame())
 await sleep(80)
+
+console.log('\n--- locked surface ---')
+// Companion drops input from a locked surface itself, so events still go out; we only add a warning
+const warnings = []
+// @ts-expect-error the host's log sink hook, not declared on globalThis
+globalThis.SURFACE_LOGGER = (source, level, message) => {
+	if (level === 'warn') warnings.push(message)
+	console.log(`[${level.toUpperCase()}] [${source}] ${message}`)
+}
+const expectWarnings = (label, count) => {
+	const ok = warnings.length === count
+	if (!ok) failures++
+	console.log(`${ok ? 'PASS' : 'FAIL'}  ${label} (${warnings.length} warning(s), expected ${count})`)
+}
+
+locked = true
+await check('locked: A still goes to the host', frame({ buttons: BUTTON.a }), ['down 0/0'])
+await check('locked: A released', frame(), ['up 0/0'])
+await check('locked: B', frame({ buttons: BUTTON.b }), ['down 0/1'])
+await check('locked: B released', frame(), ['up 0/1'])
+expectWarnings('warns once while locked', 1)
+
+locked = false
+await check('unlocked: A', frame({ buttons: BUTTON.a }), ['down 0/0'])
+await check('unlocked: A released', frame(), ['up 0/0'])
+expectWarnings('no warning when unlocked', 1)
+
+locked = true
+await check(
+	'locked again: stick pushed',
+	frame({ lx: STICK_MAX }),
+	['down 2/3', 'rotR 2/5', 'var leftStickXVariable=1'],
+	{
+		settle: 80,
+	},
+)
+await check('locked again: stick centred', frame(), ['up 2/3', 'var leftStickXVariable=0'], { settle: 80 })
+expectWarnings('warns again after being locked again', 2)
+
+locked = false
+// @ts-expect-error see above
+delete globalThis.SURFACE_LOGGER
 
 console.log('\n--- bluetooth reports (report id 0x01) ---')
 // Note: the Bluetooth layout has not been confirmed against hardware, so these only check that the

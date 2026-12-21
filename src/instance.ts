@@ -65,6 +65,9 @@ export class XboxControllerWrapper implements SurfaceInstance {
 	readonly #sentVariables = new Map<string, number>()
 	#variableFlush: ReturnType<typeof setTimeout> | undefined
 
+	/** Whether we've logged that the surface is locked, since it was last seen unlocked */
+	#warnedLocked = false
+
 	#closed = false
 
 	public get surfaceId(): string {
@@ -175,6 +178,23 @@ export class XboxControllerWrapper implements SurfaceInstance {
 			: magnitude >= this.#config.pressThreshold
 	}
 
+	/**
+	 * Companion ignores input from a locked surface, and a controller has no way to enter the PIN,
+	 * so while locked every button just seems dead. Say why in the log, once per lock.
+	 */
+	#warnIfLocked(): void {
+		if (!this.#context.isLocked) {
+			this.#warnedLocked = false
+			return
+		}
+		if (this.#warnedLocked) return
+
+		this.#warnedLocked = true
+		this.#logger.warn(
+			'Input ignored: this surface is locked. Unlock Companion from another surface, or turn on "Never pin code lock" for this controller in the Surfaces tab.',
+		)
+	}
+
 	#setPressed(key: ControlKey, pressed: boolean): void {
 		if ((this.#pressed.get(key) ?? false) === pressed) return
 		this.#pressed.set(key, pressed)
@@ -183,6 +203,7 @@ export class XboxControllerWrapper implements SurfaceInstance {
 		if (!controlId) return
 
 		if (pressed) {
+			this.#warnIfLocked()
 			this.#context.keyDownById(controlId)
 		} else {
 			this.#context.keyUpById(controlId)
@@ -201,6 +222,8 @@ export class XboxControllerWrapper implements SurfaceInstance {
 			this.#rotaries.set(control, { level, interval: undefined })
 			return
 		}
+
+		this.#warnIfLocked()
 
 		const rotateRight = level > 0
 		const emit = () => {
