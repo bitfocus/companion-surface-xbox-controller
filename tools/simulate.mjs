@@ -287,5 +287,46 @@ const quietAfterClose = events.length === 0
 if (!quietAfterClose) failures++
 console.log(`${quietAfterClose ? 'PASS' : 'FAIL'}  no events after close (got ${JSON.stringify(events)})`)
 
+console.log('\n--- surface ids and descriptions ---')
+const { default: plugin } = await importDist('main.js')
+for (const [label, serialNumber, expected] of [
+	[
+		'hex-encoded serial: id unchanged, readable serial in description',
+		'3033363430313533313131303130',
+		{
+			surfaceId: 'xbox:3033363430313533313131303130',
+			description: 'Microsoft Xbox Wireless Controller (serial 03640153111010)',
+		},
+	],
+	[
+		'plain serial: unchanged',
+		'ABC123XYZ0',
+		{ surfaceId: 'xbox:ABC123XYZ0', description: 'Microsoft Xbox Wireless Controller' },
+	],
+	[
+		'hex that is not text: unchanged',
+		'0b12ab34cd56',
+		{ surfaceId: 'xbox:0b12ab34cd56', description: 'Microsoft Xbox Wireless Controller' },
+	],
+]) {
+	const info = plugin.checkSupportsHidDevice({
+		vendorId: 0x045e,
+		productId: 0x0b13,
+		path: 'test',
+		serialNumber,
+		manufacturer: 'Microsoft',
+		product: 'Xbox Wireless Controller',
+		release: 0,
+		interface: 0,
+		usagePage: 1,
+		usage: 5,
+	})
+	const actual = { surfaceId: info?.surfaceId, description: info?.description }
+	const ok = JSON.stringify(actual) === JSON.stringify(expected)
+	if (!ok) failures++
+	console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)
+	if (!ok) console.log(`        got: ${JSON.stringify(actual)}`)
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASSED' : failures + ' FAILURE(S)'}`)
 process.exit(failures === 0 ? 0 : 1)

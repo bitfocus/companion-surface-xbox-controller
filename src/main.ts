@@ -50,6 +50,20 @@ function hasRealSerialNumber(device: HIDDevice): boolean {
 }
 
 /**
+ * Some platforms report the serial number as hex-encoded text, for example "3033…" for "03…".
+ * Recover the readable form, for display only: the surface id keeps the value as reported, so
+ * existing setups stay attached to their controller.
+ * @returns the decoded serial, or undefined if it doesn't look hex-encoded
+ */
+function decodeHexSerialNumber(serialNumber: string): string | undefined {
+	if (serialNumber.length < 10 || serialNumber.length % 2 !== 0) return undefined
+	if (!/^[0-9a-fA-F]+$/.test(serialNumber)) return undefined
+
+	const decoded = Buffer.from(serialNumber, 'hex').toString('latin1')
+	return /^[0-9A-Za-z_-]+$/.test(decoded) ? decoded : undefined
+}
+
+/**
  * Open the device, preferring an exclusive claim so that other software on the machine can't
  * also act on the button presses. Some platforms refuse an exclusive open when the OS is already
  * using the controller, so fall back rather than failing outright.
@@ -83,13 +97,15 @@ const XboxControllerPlugin: SurfacePlugin<HIDDevice> = {
 		logger.debug(`Found ${product.name} at ${device.path}`)
 
 		const hasSerial = hasRealSerialNumber(device)
+		const name = `${device.manufacturer ? `${device.manufacturer} ` : ''}${device.product || product.name}`.trim()
+		const decodedSerial = hasSerial ? decodeHexSerialNumber(device.serialNumber) : undefined
 
 		return {
 			surfaceId: hasSerial ? `xbox:${device.serialNumber}` : `xbox:${product.modelId}`,
 			// Without a real serial we can't tell two of the same controller apart, so let the host
 			// disambiguate them
 			surfaceIdIsNotUnique: !hasSerial,
-			description: `${device.manufacturer ? `${device.manufacturer} ` : ''}${device.product || product.name}`.trim(),
+			description: decodedSerial ? `${name} (serial ${decodedSerial})` : name,
 			pluginInfo: device,
 		}
 	},
